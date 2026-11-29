@@ -195,16 +195,40 @@
   const mesIdx = (iso) => { const p = parteData(iso); return p.y * 12 + p.m - 1; };
   const dataCurta = (iso) => { const p = parteData(iso); return new Date(p.y, p.m - 1, p.d).toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' }); };
   // dias = [{ data: 'AAAA-MM-DD', horarios: [{ hora, min, profissional, ... }] }] (já filtrados pela regra de antecedência).
-  function calendario({ dias, marcado, aoEscolher, mostrarMedico, diaInicial }) {
-    const F = { per: '', dow: [] }, todos = dias.map((d) => d.data), minM = mesIdx(todos[0]), maxM = mesIdx(todos[todos.length - 1]);
-    const dowTem = [...new Set(dias.map((d) => parteData(d.data).w))].sort(), agora = new Date(), hoje = isoDe(agora.getFullYear(), agora.getMonth() + 1, agora.getDate());
-    let diaSel = diaInicial && todos.includes(diaInicial) ? diaInicial : '', mes = mesIdx(diaSel || todos[0]);
+  // carregarMes(ano, mes 1..12) -> Promise<dias> (opcional): busca ao vivo os meses depois de `carregadoAte`, até `buscaAte`.
+  function calendario({ dias, marcado, aoEscolher, mostrarMedico, diaInicial, carregarMes, carregadoAte, buscaAte }) {
+    dias = dias.slice();
+    const F = { per: '', dow: [] }, agora = new Date(), hoje = isoDe(agora.getFullYear(), agora.getMonth() + 1, agora.getDate());
+    let todos = dias.map((d) => d.data), dowTem = [];
+    const aoVivo = typeof carregarMes === 'function' && carregadoAte && buscaAte;
+    const minM = Math.min(mesIdx(todos[0] || hoje), mesIdx(hoje)), maxM = aoVivo ? mesIdx(buscaAte) : mesIdx(todos[todos.length - 1] || hoje);
+    // meses já completos: até o mês anterior ao do último dia carregado (o mês do meio é completado ao abrir)
+    const prontos = new Set(), falhou = new Set(); let buscando = null;
+    for (let i = minM; i <= (aoVivo ? mesIdx(carregadoAte) - (Number(carregadoAte.slice(8)) === new Date(+carregadoAte.slice(0, 4), +carregadoAte.slice(5, 7), 0).getDate() ? 0 : 1) : maxM); i++) prontos.add(i);
+    const recalcular = () => { dias.sort((x, y) => x.data.localeCompare(y.data)); todos = dias.map((d) => d.data); dowTem = [...new Set(dias.map((d) => parteData(d.data).w))].sort(); };
+    recalcular();
+    let diaSel = diaInicial && todos.includes(diaInicial) ? diaInicial : '', mes = mesIdx(diaSel || todos[0] || hoje);
     const caixa = h('div', { class: 'marc-cal' });
     const filtrar = () => dias.map((d) => { if (F.dow.length && !F.dow.includes(parteData(d.data).w)) return null; const hs = d.horarios.filter((x) => !F.per || (F.per === 'manha' ? x.min < 720 : x.min >= 720)); return hs.length ? { data: d.data, horarios: hs } : null; }).filter(Boolean);
     const irDia = (iso) => { diaSel = iso; mes = mesIdx(iso); pintar(); };
+    let manterMes = false;   // ao trocar de mês, não pular de volta para o dia escolhido
+    async function garantirMes(idx) {
+      if (!aoVivo || prontos.has(idx) || buscando === idx) return;
+      buscando = idx; falhou.delete(idx); pintar();
+      const y = Math.floor(idx / 12), m = idx % 12 + 1;
+      try {
+        const novos = await carregarMes(y, m), pre = y + '-' + String(m).padStart(2, '0') + '-';
+        dias = dias.filter((d) => !d.data.startsWith(pre)).concat(novos || []); prontos.add(idx); recalcular();
+      } catch { falhou.add(idx); }
+      if (buscando === idx) buscando = null;
+      if (caixa.isConnected) { manterMes = true; pintar(); }
+    }
+    const trocarMes = (n) => { mes += n; manterMes = true; pintar(); garantirMes(mes); };
     function pintar() {
       const dv = filtrar(), livres = new Set(dv.map((d) => d.data));
-      if (!livres.has(diaSel)) { diaSel = dv[0] ? dv[0].data : ''; if (diaSel) mes = mesIdx(diaSel); }
+      if (!livres.has(diaSel)) { diaSel = dv[0] ? dv[0].data : ''; if (diaSel && !manterMes) mes = mesIdx(diaSel); }
+      manterMes = false;
+      const carregando = buscando === mes, erroMes = falhou.has(mes);
       const chip = (rot, on, fn) => h('button', { class: 'marc-chip', type: 'button', role: 'checkbox', 'aria-checked': String(on), style: 'min-height:40px;padding:0 14px', onclick: fn }, rot);
       const filtros = h('div', { class: 'marc-chips', 'aria-label': 'Filtros' }, chip('Manhã', F.per === 'manha', () => { F.per = F.per === 'manha' ? '' : 'manha'; pintar(); }), chip('Tarde', F.per === 'tarde', () => { F.per = F.per === 'tarde' ? '' : 'tarde'; pintar(); }),
         ...dowTem.map((w) => chip(SEM3[w], F.dow.includes(w), () => { F.dow = F.dow.includes(w) ? F.dow.filter((x) => x !== w) : F.dow.concat(w); pintar(); })));
@@ -221,14 +245,18 @@
         h('p', { class: 'sub', style: 'margin:0 0 6px', id: 'marcContagem' }, dv.length ? `${pl(total, 'horário')} em ${pl(dv.length, 'dia')}. Toque num dia em verde.` : 'Nenhum horário com esses filtros. Toque num filtro para tirá-lo.'),
         filtros,
         dv[0] && diaSel !== dv[0].data ? h('button', { class: 'marc-bt sec', type: 'button', id: 'marcMaisProximo', style: 'width:100%;min-height:44px;font-size:15px;margin-bottom:10px', onclick: () => irDia(dv[0].data) }, '⚡ Ir para o dia mais próximo: ' + dataCurta(dv[0].data)) : null,
-        h('div', { class: 'marc-cal-topo' }, h('button', { class: 'marc-cal-nav', type: 'button', 'aria-label': 'Mês anterior', disabled: mes <= minM, onclick: () => { mes--; pintar(); } }, '‹'), h('b', { 'aria-live': 'polite' }, MESES[m0].charAt(0).toUpperCase() + MESES[m0].slice(1) + ' de ' + y), h('button', { class: 'marc-cal-nav', type: 'button', 'aria-label': 'Próximo mês', disabled: mes >= maxM, onclick: () => { mes++; pintar(); } }, '›')),
+        h('div', { class: 'marc-cal-topo' }, h('button', { class: 'marc-cal-nav', type: 'button', 'aria-label': 'Mês anterior', disabled: mes <= minM, onclick: () => trocarMes(-1) }, '‹'), h('b', { 'aria-live': 'polite' }, MESES[m0].charAt(0).toUpperCase() + MESES[m0].slice(1) + ' de ' + y), h('button', { class: 'marc-cal-nav', type: 'button', 'aria-label': 'Próximo mês', disabled: mes >= maxM, onclick: () => trocarMes(1) }, '›')),
         h('div', { class: 'marc-cal-sem', 'aria-hidden': 'true' }, ...SEM3.map((s) => h('span', {}, s))),
-        h('div', { class: 'marc-cal-grade', role: 'group', 'aria-label': 'Dias do mês' }, ...cel),
+        h('div', { class: 'marc-cal-grade', role: 'group', 'aria-label': 'Dias do mês', 'aria-busy': String(carregando), style: carregando ? 'opacity:.45' : null }, ...cel),
+        carregando ? h('p', { class: 'sub', id: 'marcMesCarregando', 'aria-live': 'polite', style: 'margin:6px 0 0;text-align:center' }, 'Buscando ao vivo os horários de ' + MESES[m0] + '…') : null,
+        erroMes ? h('div', { class: 'marc-aviso', id: 'marcMesErro', style: 'text-align:center' }, 'Não conseguimos buscar os horários de ' + MESES[m0] + '. ', h('button', { class: 'marc-link', type: 'button', onclick: () => garantirMes(mes) }, 'Tentar de novo')) : null,
+        !carregando && !erroMes && !cel.some((c) => c.classList && c.classList.contains('livre')) ? h('p', { class: 'sub', id: 'marcMesVazio', style: 'margin:6px 0 0;text-align:center' }, 'Sem horário em ' + MESES[m0] + (mes < maxM ? '. Toque em › para ver o próximo mês.' : '.')) : null,
         h('p', { class: 'marc-cal-leg' }, h('i', { class: 'marc-cal-amostra', 'aria-hidden': 'true' }), ' Dia com horário disponível'),
         h('div', { class: 'marc-cal-passo' }, h('button', { class: 'marc-cal-nav', type: 'button', 'aria-label': 'Dia anterior com horário', disabled: !ant, onclick: () => irDia(ant.data) }, '‹'), h('b', { id: 'marcDiaSel' }, diaSel ? dataBonita(diaSel) : 'Nenhum dia'), h('button', { class: 'marc-cal-nav', type: 'button', 'aria-label': 'Próximo dia com horário', disabled: !prox, onclick: () => irDia(prox.data) }, '›')),
         h('div', { class: 'marc-horas', role: 'radiogroup', 'aria-label': 'Horários' }, ...(d ? d.horarios.map((hr) => h('button', { class: 'marc-hora', type: 'button', role: 'radio', 'aria-checked': String(!!marcado(d.data, hr)), onclick: () => { aoEscolher(d.data, hr); pintar(); } }, hr.hora, mostrarMedico ? h('small', { style: 'display:block;font-weight:500;font-size:12px' }, hr.profissional.split(' ')[0]) : null)) : []))].filter(Boolean));
     }
     pintar();
+    garantirMes(mes);   // o mês aberto pode estar só em parte carregado
     return caixa;
   }
 
@@ -419,7 +447,8 @@
         else avisoDesejado = h('div', { class: 'marc-aviso' }, `O horário que você escolheu (${dataBonita(sd.data)}, ${sd.hora}) não está mais disponível. Escolha outro.`);
         delete st.slotDesejado; salvar();
       }
-      const cal = semRegra ? null : calendario({ dias: r.dias, diaInicial: st.slot && st.slot.data, mostrarMedico: st.medico === 'qualquer',
+      const proc0 = st.procId, med0 = st.medico, pag0 = pagador(st), porMes = S.disponibilidadeMes ? (y, m) => S.disponibilidadeMes({ procId: proc0, medico: med0, pagador: pag0, ano: y, mes: m }).then((x) => x.dias) : null;
+      const cal = semRegra ? null : calendario({ dias: r.dias, diaInicial: st.slot && st.slot.data, mostrarMedico: st.medico === 'qualquer', carregarMes: porMes, carregadoAte: r.carregadoAte, buscaAte: r.buscaAte,
         marcado: (data, hr) => st.slot && st.slot.data === data && st.slot.hora === hr.hora && st.slot.profissional === hr.profissional,
         aoEscolher: (data, hr) => { st.slot = { data, hora: hr.hora, unidade: hr.unidade, profissional: hr.profissional, local: hr.local }; st.semHorario = ''; salvar(); erro(''); } });
       const regra0 = h('div', { class: 'marc-info' }, 'Horários de ' + (st.medico === 'qualquer' ? 'todos(as)' : st.medicoNome) + (r.consultadoEm ? ' · atualizados às ' + new Date(r.consultadoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''));
@@ -464,7 +493,9 @@
         h('p', { class: 'sub', style: 'margin-bottom:4px' }, 'Dias da semana (opcional)'), h('div', { class: 'marc-chips' }, ...[['seg', 'Seg'], ['ter', 'Ter'], ['qua', 'Qua'], ['qui', 'Qui'], ['sex', 'Sex'], ['sab', 'Sáb']].map(([v, t]) => dia(v, t))));
       let seletor = null;
       if (r && r.dias.length) {   // com horário real: calendário em verde para a pessoa já escolher; sem horário, segue só com período e dias (abaixo)
-        const cal = calendario({ dias: r.dias, diaInicial: st.slot && st.slot.data, mostrarMedico: st.medico === 'qualquer',
+        const proc0 = st.procId, med0 = st.medico, pag0 = referencia ? 'Particular' : pagador(st);
+        const cal = calendario({ dias: r.dias, diaInicial: st.slot && st.slot.data, mostrarMedico: st.medico === 'qualquer', carregadoAte: r.carregadoAte, buscaAte: r.buscaAte,
+          carregarMes: S.disponibilidadeMes ? (y, m) => S.disponibilidadeMes({ procId: proc0, medico: med0, pagador: pag0, ano: y, mes: m }).then((x) => x.dias) : null,
           marcado: (data, hr) => st.slot && st.slot.data === data && st.slot.hora === hr.hora && st.slot.profissional === hr.profissional,
           aoEscolher: (data, hr) => { st.slot = st.slot && st.slot.data === data && st.slot.hora === hr.hora && st.slot.profissional === hr.profissional ? null : { data, hora: hr.hora, unidade: hr.unidade, profissional: hr.profissional, local: hr.local }; salvar(); erro(''); } });
         seletor = h('div', {}, h('p', { class: 'marc-info', style: 'font-size:15px;margin:0 0 8px' }, 'Escolha um dia em verde e um horário. É só o seu ', h('b', {}, 'pedido'), ': a equipe confirma com você e, se o horário for ocupado, você escolhe outro.', referencia ? ' Horários de referência: a equipe confere o seu convênio e o plano.' : ''),

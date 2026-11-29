@@ -73,34 +73,39 @@
   // Sem a lista (falha de rede) não se bloqueia a consulta: a função teste-agenda-klingo responde "fora_do_escopo" quando a API não oferece.
   const naApi = async (procId) => { const o = await opcoes(); return o.consultasNaApi ? o.consultasNaApi.includes(pid(procId)) : true; };
   async function convenios_() { const o = await opcoes(); return o.convenios.map((n) => ({ id: n, nome: bonito(n) })).concat([{ id: 'OUTRO', nome: 'Outro convênio' }]); }
-  // Uma consulta ao vivo (3 janelas = 45 dias), com cache de 60 s no navegador. Devolve { estado, motivo, slots, consultadoEm }.
-  const vivo = new Map();
-  async function buscarAoVivo(procId, pagador) {
+  // Consulta ao vivo por janelas de 15 dias (janela 0 = hoje…+14, 1 = +15…+29…; a função aceita até a janela 12 ≈ 6 meses).
+  // Cada janela tem cache de 60 s no navegador. Devolve { estado, motivo, slots, truncado, consultadoEm }.
+  const JANELA_MAX = 12, vivo = new Map();
+  async function buscarJanelas(procId, pagador, janelas) {
     const c = config();
     if (c.simular_falha) return { estado: 'indisponivel', motivo: 'simulado', slots: [] };
     if (!(await naApi(procId))) return { estado: 'fora_do_escopo', motivo: 'Esta consulta é agendada apenas pela equipe.', slots: [] };
-    const chave = pid(procId) + '|' + String(pagador).toLowerCase() + '|' + c.antecedencia_horas, c0 = vivo.get(chave);
-    if (c0 && Date.now() - c0.t < 60000) return c0.r;
     const chamar = async (janela) => {
-      const r = await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CHAVE_PUB, Authorization: 'Bearer ' + CHAVE_PUB }, body: JSON.stringify({ consulta: pid(procId), pagador, janela, semFiltro: true }) });
-      return r.json();
+      const chave = pid(procId) + '|' + String(pagador).toLowerCase() + '|' + janela, c0 = vivo.get(chave);
+      if (c0 && Date.now() - c0.t < 60000) return c0.r;
+      const r = await (await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CHAVE_PUB, Authorization: 'Bearer ' + CHAVE_PUB }, body: JSON.stringify({ consulta: pid(procId), pagador, janela, semFiltro: true }) })).json();
+      if (r && r.ok) vivo.set(chave, { t: Date.now(), r });
+      return r;
     };
     let rs;
-    // 3 janelas de 15 dias = 45 dias (o Klingo aceita no máximo 15 dias por consulta)
-    try { rs = await Promise.all([chamar(0), chamar(1), chamar(2)]); } catch { return { estado: 'indisponivel', motivo: 'rede', slots: [] }; }
+    try { rs = await Promise.all(janelas.map(chamar)); } catch { return { estado: 'indisponivel', motivo: 'rede', slots: [] }; }
     const ruim = rs.find((x) => !x || !x.ok);
     if (ruim) return { estado: ruim && ruim.estado === 'limite' ? 'limite' : 'indisponivel', motivo: (ruim && ruim.motivo) || 'erro', slots: [] };
     const sem = rs.find((x) => x.estado === 'fora_do_escopo' || x.estado === 'sem_plano');
-    if (sem) { const r = { estado: sem.estado, motivo: sem.motivo, slots: [] }; vivo.set(chave, { t: Date.now(), r }); return r; }
-    const limite = new Date(Date.now() + c.antecedencia_horas * 3600e3), slots = [];
+    if (sem) return { estado: sem.estado, motivo: sem.motivo, slots: [] };
+    const limite = new Date(Date.now() + c.antecedencia_horas * 3600e3), slots = [], vistos = new Set();
     for (const x of rs) for (const h of x.horarios || []) {
+      const k = h.data + '|' + h.hora + '|' + (h.profissionalId || h.profissional); if (vistos.has(k)) continue; vistos.add(k);
       const [y, m, d] = h.data.split('-').map(Number), [H, M] = h.hora.split(':').map(Number), quando = new Date(Date.UTC(y, m - 1, d, H + 3, M));   // horário da Bahia (UTC-3, sem horário de verão): não depende do fuso do aparelho
       slots.push({ data: h.data, hora: h.hora, profissional: bonito(h.profissional || 'Médico(a)'), profId: String(h.profissionalId || h.profissional || 'sem-nome'), local: '', unidade: h.unidade ? bonito(h.unidade) : 'Desenvoar', segurada: quando < limite, dow: new Date(Date.UTC(y, m - 1, d)).getUTCDay(), min: H * 60 + M });
     }
-    const r = { estado: slots.length ? 'com_horarios' : 'sem_horarios', motivo: rs[0].motivo || '', slots, truncado: rs.some((x) => x.truncado), consultadoEm: rs[0].consultadoEm || new Date().toISOString() };
-    vivo.set(chave, { t: Date.now(), r });
-    return r;
+    return { estado: slots.length ? 'com_horarios' : 'sem_horarios', motivo: rs[0].motivo || '', slots, truncado: rs.some((x) => x.truncado), consultadoEm: rs.map((x) => x.consultadoEm).filter(Boolean).sort()[0] || new Date().toISOString() };
   }
+  // Os primeiros 45 dias (3 janelas), como antes.
+  const buscarAoVivo = (procId, pagador) => buscarJanelas(procId, pagador, [0, 1, 2]);
+  // Dia de hoje na Bahia (a função conta as janelas a partir dele).
+  const hojeBahia = () => new Date().toLocaleString('sv-SE', { timeZone: 'America/Bahia' }).slice(0, 10);
+  const diasEntre = (a, b) => Math.round((Date.UTC(...b.split('-').map((n, i) => i === 1 ? n - 1 : +n)) - Date.UTC(...a.split('-').map((n, i) => i === 1 ? n - 1 : +n))) / 864e5);
   const pagadorChave = (p) => (p || '').trim();
   // Planos reais do convênio (função teste-planos-klingo, só leitura). Devolve { itens: [{valor, rotulo}], total } (no máximo 40, filtrados por `busca`).
   const FN_PLANOS = 'https://nrvuynjwcgwpjdptkiay.supabase.co/functions/v1/teste-planos-klingo';
@@ -136,13 +141,30 @@
     return nomes;
   }
   // Horários reais do Klingo, filtrados pela(s) médica(s) escolhida(s) e pela regra de antecedência.
-  async function disponibilidade({ procId, medico = '', pagador = '' } = {}) {
-    const c = config(), r = await buscarAoVivo(procId, pagadorChave(pagador));
-    if (r.estado === 'indisponivel' || r.estado === 'limite') { const e = new Error('Klingo indisponível'); e.codigo = r.estado; throw e; }
+  function montarDias(r, medico) {
     const todos = r.slots.filter((x) => !medico || medico === 'qualquer' || x.profId === medico), por = new Map(); let bloqueadosPelaRegra = 0;
     for (const x of todos) { if (x.segurada) { bloqueadosPelaRegra++; continue; } if (!por.has(x.data)) por.set(x.data, []); por.get(x.data).push(x); }
     const dias = [...por.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([data, hs]) => ({ data, horarios: hs.sort((a, b) => a.min - b.min || a.profissional.localeCompare(b.profissional)) }));
-    return { dias, bloqueadosPelaRegra, truncado: !!r.truncado, existentes: todos.length, antecedenciaHoras: c.antecedencia_horas, consultadoEm: r.consultadoEm };
+    return { dias, bloqueadosPelaRegra, existentes: todos.length };
+  }
+  async function disponibilidade({ procId, medico = '', pagador = '' } = {}) {
+    const c = config(), r = await buscarAoVivo(procId, pagadorChave(pagador));
+    if (r.estado === 'indisponivel' || r.estado === 'limite') { const e = new Error('Klingo indisponível'); e.codigo = r.estado; throw e; }
+    const m = montarDias(r, medico);
+    // até onde os horários já vieram (o calendário busca ao vivo os meses depois disso) e até onde dá para buscar
+    const h0 = hojeBahia(), soma = (n) => { const d = new Date(h0 + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    return Object.assign(m, { truncado: !!r.truncado, antecedenciaHoras: c.antecedencia_horas, consultadoEm: r.consultadoEm, carregadoAte: soma(44), buscaAte: soma((JANELA_MAX + 1) * 15 - 1) });
+  }
+  // Horários de UM mês (ano, mes 1..12), ao vivo: busca só as janelas de 15 dias que caem nesse mês.
+  async function disponibilidadeMes({ procId, medico = '', pagador = '', ano, mes } = {}) {
+    const h0 = hojeBahia(), ini = ano + '-' + String(mes).padStart(2, '0') + '-01', fim = ano + '-' + String(mes).padStart(2, '0') + '-' + String(new Date(ano, mes, 0).getDate()).padStart(2, '0');
+    const j0 = Math.max(0, Math.floor(diasEntre(h0, ini) / 15)), j1 = Math.min(JANELA_MAX, Math.floor(diasEntre(h0, fim) / 15));
+    if (j1 < j0 || diasEntre(h0, fim) < 0) return { dias: [] };
+    const js = []; for (let j = j0; j <= j1; j++) js.push(j);
+    const r = await buscarJanelas(procId, pagadorChave(pagador), js);
+    if (r.estado === 'indisponivel' || r.estado === 'limite') { const e = new Error('Klingo indisponível'); e.codigo = r.estado; throw e; }
+    const m = montarDias(r, medico);
+    return { dias: m.dias.filter((d) => d.data >= ini && d.data <= fim), truncado: !!r.truncado };
   }
 
   /* ---------- solicitações (marcadas e pré-marcadas) ---------- */
@@ -209,5 +231,5 @@
 
   const solicitacoesApagarTudo = () => { try { localStorage.removeItem(K_SOL); } catch { /* ignora */ } };
 
-  window.CSI_SIM = { catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, marcar, avisoWhatsapp, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacoesApagarTudo, CATALOGO, iso };
+  window.CSI_SIM = { catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacoesApagarTudo, CATALOGO, iso };
 })();
