@@ -1,6 +1,7 @@
-// FLUXOGRAMA: entrada (POST {consulta: id do procedimento, pagador: "Particular" | operadora, janela?: 0..2} vindo do site da clínica) -> validação (origem, formato, limite por IP)
+// FLUXOGRAMA: entrada (POST {consulta: id do procedimento, pagador: "Particular" | operadora, janela?: 0..12} vindo do site da clínica) -> validação (origem, formato, limite por IP)
 //   -> processamento (consulta -> CBOS da especialidade liberada na API; pagador -> plano do Klingo; GET /agenda/horarios SÓ LEITURA; sem dado de paciente) -> persistência (NENHUMA: não grava no banco)
 //   -> saída ({ok, estado, horarios: [{data, hora, profissional, unidade}]}; nunca corpo de erro do Klingo)
+// Versão 1.3 — 29/11/2026 / Mudança: janela 0..2 (45 dias) → 0..12 (≈6 meses), para o calendário do teste buscar ao vivo o mês que a pessoa abrir. Rollback: voltar o teto de JANELA_MAX para 2.
 // Versão 1.2 — 29/11/2026 / Mudança: convênio desativado ou suspenso no painel (convenio_ativo) devolve "sem_plano/convenio_inativo" em vez de horários.
 // Versão 1.1 — 24/11/2026 (revisão): 403 do Klingo só vira "sem horário" se o texto indicar falta de médico credenciado; limite de horários 600→1500 com aviso `truncado`; devolve `profissionalId`; IP do cliente não forjável; caches com teto; "sem_plano" também em cache.
 // Versão 1.0 — 24/11/2026 / Mudança: função NOVA, só de leitura, para o ambiente de testes (/painel/testedowebchat/) mostrar os horários reais do Klingo sem abrir conversa no banco.
@@ -11,6 +12,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 const KLINGO = "https://api-externa.klingo.app/api";
 const ORIGENS = ["https://clinicacsiia.github.io"];
 const JANELA_DIAS = 14;           // o Klingo recusa períodos maiores que 15 dias
+const JANELA_MAX = 12;            // janela 12 = dias 180…194 a partir de hoje
 const LIMITE_POR_MIN = 20, CACHE_S = 60, MAX_HORARIOS = 1500, MAX_CACHE = 500;
 const hojeBahia = () => new Date().toLocaleString("sv-SE", { timeZone: "America/Bahia" }).slice(0, 10);
 const horaBahia = () => new Date().toLocaleString("sv-SE", { timeZone: "America/Bahia" }).slice(11, 16);
@@ -47,7 +49,7 @@ Deno.serve(async (req: Request) => {
 
   const c = await req.json().catch(() => ({}));
   const consulta = Number(c?.consulta), pagador = String(c?.pagador ?? "").trim().slice(0, 80);
-  const janela = Math.min(Math.max(Number.isInteger(c?.janela) ? Number(c.janela) : 0, 0), 2);
+  const janela = Math.min(Math.max(Number.isInteger(c?.janela) ? Number(c.janela) : 0, 0), JANELA_MAX);
   if (!Number.isInteger(consulta) || consulta <= 0 || !pagador || /[\r\n]/.test(pagador)) return json({ error: "Pedido inválido" }, 400);
 
   const chaveCache = `${consulta}|${pagador.toLowerCase()}|${janela}|${c?.semFiltro === true ? "sf" : ""}`, c0 = cache.get(chaveCache);

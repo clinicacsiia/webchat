@@ -12,7 +12,7 @@ Tela inicial e identificação de quem será atendido (como antes) → **Começa
 | Pagamento | Particular (mostra valor), Convênio ou **Não sei** |
 | Convênio / Plano | Listas + **Não sei** |
 | Carteirinha | Dois botões (29/11/2026): **Tirar foto agora** (abre a câmera direto) e **Escolher da galeria**; ou "Não tenho agora" (vira pré-marcação). Antes era um botão só e alguns celulares abriam só a galeria. Só no teste: a tela do piloto (raiz) ainda tem o botão único. |
-| Horário | Dias e horários vindos da integração simulada; **regra de antecedência** (24 h, configurável) esconde o que é mais próximo |
+| Horário | Dias e horários vindos da integração simulada; **regra de antecedência** (24 h, configurável) esconde o que é mais próximo. Abre com os próximos 45 dias; ao tocar **›** (próximo mês) o calendário **busca ao vivo no Klingo** os horários daquele mês (até ~6 meses), com aviso "Buscando ao vivo…" e "Tentar de novo" se falhar (29/11/2026) |
 | Pré-marcação | Só aparece quando não dá para concluir: **Sim/Não**, período e dias |
 | Condições | Cancelamento e remarcação, com aceite |
 | Resumo | Tudo com "Corrigir" em cada linha; diz se será **MARCAÇÃO** ou **PRÉ-MARCAÇÃO** |
