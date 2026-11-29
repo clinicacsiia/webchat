@@ -67,6 +67,7 @@ await caso('com o service worker ATIVO, o chat sem cadastro leva à página do P
   await page.evaluate(() => { try { sessionStorage.clear(); localStorage.clear(); } catch { /* ignora */ } });
   navegou.length = 0;
   await page.goto(`${base}/`, { waitUntil: 'load' }); await espera(5000);
+  await page.click('#btnEntrar'); await page.waitForURL(/\/acesso\//, { timeout: 8000 }); await espera(1500);   // sem login: tela com o botão Entrar, que leva à página do PIN
   const controlada = await page.evaluate(() => !!navigator.serviceWorker.controller);
   const url = new URL(page.url()), caminho = url.pathname + url.search;
   const texto = (await page.locator('body').innerText()).replace(/\s+/g, ' ');

@@ -9,6 +9,8 @@ const resultados = [];
 const registrar = (nome, ok, detalhe = '') => { resultados.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${nome}${detalhe ? '  -- ' + detalhe : ''}`); };
 const caso = async (nome, fn) => { try { const r = await fn(); registrar(nome, r.ok, r.detalhe); } catch (e) { registrar(nome, false, `exceção: ${String(e.message).split('\n')[0]}`); } };
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+// Sem login a tela inicial mostra o painel e o botão Entrar (não redireciona sozinha); o Entrar leva à página de acesso.
+const entrar = async (page) => { await page.waitForSelector('#btnEntrar', { state: 'visible', timeout: 10000 }); await page.click('#btnEntrar'); await page.waitForURL(/\/acesso\//, { timeout: 8000 }); };
 
 const { db } = await criarBancoProducao();
 const { q, anonimo } = ajudantes(db);
@@ -101,7 +103,7 @@ await obrig('sim');
 // ================================================================= ligado
 await caso('LIGADO e sem cadastro neste aparelho: o chat leva para /acesso/ (passo do celular)', async () => {
   const { page, ctx } = await abrir({ token: null });
-  await page.waitForURL(/\/acesso\//, { timeout: 8000 });
+  await entrar(page);
   await aguardaTexto(page, /Vamos começar/);
   const url = page.url(); await ctx.close();
   return { ok: /voltar=chat/.test(url), detalhe: url };
@@ -117,7 +119,7 @@ await caso('LIGADO e tudo em dia (PIN dos últimos 30 minutos, CPF dela e dos fi
 await caso('LIGADO e PIN vencido: o chat leva ao teclado do PIN; com o PIN certo volta ao chat, que abre', async () => {
   await trava();
   const { page, ctx } = await abrir();
-  await page.waitForURL(/\/acesso\//, { timeout: 8000 });
+  await entrar(page);
   await aguardaTexto(page, /Digite seu PIN/);
   await pinAcesso(page, '1357');
   await page.waitForURL(/\/index\.html|\/$/, { timeout: 8000 }); await page.waitForSelector('#formInicio', { state: 'visible', timeout: 10000 });
@@ -129,7 +131,7 @@ await caso('LIGADO e PIN vencido: o chat leva ao teclado do PIN; com o PIN certo
 await caso('LIGADO e cadastro incompleto: depois do PIN, "Falta pouco" obriga o CPF dela e dos filhos; completou, o chat abre', async () => {
   await incompleta(); await destrava();
   const { page, ctx } = await abrir();
-  await page.waitForURL(/\/acesso\//, { timeout: 8000 });
+  await entrar(page);
   await pinAcesso(page, '1357');
   await aguardaTexto(page, /Falta pouco/);
   const t = await texto(page);
@@ -166,8 +168,9 @@ await caso('"Sair" no chat leva à porta (não deixa o chat aberto sem cadastro)
   const { page, ctx } = await abrir();
   await page.waitForSelector('#acessoSair', { timeout: 10000 });
   await page.click('#acessoSair');
-  await page.waitForURL(/\/acesso\//, { timeout: 8000 });
-  await ctx.close(); await novoAparelho(); return { ok: naPorta(page) };
+  const semChat = await page.locator('#btnEntrar').waitFor({ state: 'visible', timeout: 8000 }).then(() => noChat(page), () => false);
+  await entrar(page);
+  await ctx.close(); await novoAparelho(); return { ok: semChat && naPorta(page) };
 });
 await caso('na clínica e com exame hoje: a faixa oferece o check-in', async () => {
   await completa(); await destrava();
@@ -176,22 +179,21 @@ await caso('na clínica e com exame hoje: a faixa oferece o check-in', async () 
   const t = await page.$eval('#acessoPresenca', (e) => e.textContent + '|' + e.querySelector('a').getAttribute('href'));
   await ctx.close(); return { ok: /2 exames hoje/.test(t) && /minha-vez\/$/.test(t), detalhe: t };
 });
-await caso('trava contra laço: depois de 3 voltas o chat NÃO abre sem PIN: mostra o aviso com "Tentar de novo" e o telefone da clínica', async () => {
+await caso('sem login (mesmo com o contador de voltas em 3): o chat NÃO abre sem PIN, mostra o painel e o botão Entrar, sem formulário nem conversa', async () => {
   await incompleta(); await destrava();
   const { page, ctx } = await abrir({ init: [[() => { try { sessionStorage.setItem('csi_porta_tent', JSON.stringify({ n: 3, t: Date.now() })); } catch { /* sem armazenamento */ } }, null]] });
-  await page.waitForSelector('#portaTentar', { state: 'visible', timeout: 10000 }); await espera(500);
-  const href = await page.locator('#portaTentar').getAttribute('href'), txt = await page.locator('#porta').innerText();
-  // o formulário do chat segue no HTML, mas o aviso é uma tela cheia por cima: o que está no ponto do formulário tem de ser o aviso
-  const aindaNoChat = noChat(page), formVisivel = await page.evaluate(() => { const f = document.getElementById('formInicio'); if (!f) return false; const r = f.getBoundingClientRect(); const el = document.elementFromPoint(r.left + r.width / 2, Math.min(r.top + 40, innerHeight - 5)); return !(el && el.closest('#porta')); });
-  const ok = aindaNoChat && !formVisivel && /\/acesso\/\?voltar=chat$/.test(href) && !/acesso\/acesso/.test(href) && /Não conseguimos abrir o seu acesso/.test(txt) && /3181-7666/.test(txt);
-  await ctx.close(); return { ok, detalhe: `${href} | formVisivel=${formVisivel}` };
+  await page.waitForSelector('#btnEntrar', { state: 'visible', timeout: 10000 }); await espera(500);
+  const href = await page.locator('#btnEntrar').getAttribute('href'), titulo = await page.locator('#tituloInicio').innerText();
+  const painel = await page.locator('#painelClinica').isVisible(), form = await page.locator('#formInicio').isVisible(), chat = await page.locator('#telaChat').isVisible();
+  const ok = noChat(page) && painel && !form && !chat && /\/acesso\/\?voltar=chat$/.test(href) && !/acesso\/acesso/.test(href) && /Bem-vindo/.test(titulo) && await page.locator('#porta').isHidden();
+  await ctx.close(); return { ok, detalhe: `${href} | painel=${painel} form=${form} chat=${chat}` };
 });
 await caso('pergunta ao servidor falhou e o PIN era obrigatório neste aparelho: o chat não abre (vai para a porta); sem esse histórico, abre como antes', async () => {
   await incompleta(); await destrava();
   mundo.quedas = { app_porta: 20 };
   const a = await abrir({ init: [[() => { try { localStorage.setItem('csi_porta_v1', '1'); } catch { /* sem armazenamento */ } }, null]] });
   await espera(2500);
-  const foiParaPorta = !noChat(a.page) || await a.page.locator('#porta').isVisible().catch(() => false);
+  const foiParaPorta = !noChat(a.page) || await a.page.locator('#btnEntrar').isVisible().catch(() => false) || await a.page.locator('#porta').isVisible().catch(() => false);   // foi para a porta = tela de visitante com Entrar
   await a.ctx.close();
   mundo.quedas = { app_porta: 20 };
   const b = await abrir({ init: [[() => { try { localStorage.removeItem('csi_porta_v1'); } catch { /* sem armazenamento */ } }, null]] });
@@ -202,7 +204,7 @@ await caso('pergunta ao servidor falhou e o PIN era obrigatório neste aparelho:
 await caso('cadastro ANTIGO (entrou com e-mail e senha, sem PIN neste aparelho): também passa pela porta e tem de criar o PIN', async () => {
   const sessao = { access_token: 'x.y.z', refresh_token: 'r', token_type: 'bearer', expires_in: 86400, expires_at: Math.floor(Date.now() / 1000) + 86400, user: { id: '33333333-3333-4333-8333-333333333333', aud: 'authenticated', role: 'authenticated', email: 'antigo@exemplo.invalid', app_metadata: {}, user_metadata: {} } };
   const { page, ctx } = await abrir({ token: null, init: [[(v) => { try { localStorage.setItem('csi-paciente-auth', JSON.stringify(v)); } catch { /* sem armazenamento */ } }, sessao]] });
-  await page.waitForURL(/\/acesso\//, { timeout: 8000 }).catch(() => {});
+  await entrar(page).catch(() => {});
   await aguardaTexto(page, /Tenho conta com e-mail/).catch(() => {});
   const url = page.url(), t = (await texto(page)).replace(/\s+/g, ' '), tem = /Tenho conta com e-mail/.test(t) && /uma última vez/.test(t) ? 1 : 0;   // a página abre direto no passo das contas antigas (entra uma última vez e cria o PIN)
   await ctx.close();
@@ -214,7 +216,7 @@ await caso('o chat manda o código do aparelho (x-acesso) em toda chamada ao ban
   const com = mundo.cab.filter((x) => x.nome === 'chat_config' || x.nome === 'app_perfil'); const todasCom = com.length > 0 && com.every((x) => x.x === ana.token);
   await a.ctx.close();
   mundo.cab.length = 0;
-  const b = await abrir({ token: null }); await b.page.waitForURL(/\/acesso\//, { timeout: 8000 }); await espera(500);
+  const b = await abrir({ token: null }); await entrar(b.page); await espera(500);
   const semAparelho = mundo.cab.filter((x) => x.nome === 'app_porta').every((x) => x.x === null);
   await b.ctx.close();
   return { ok: todasCom && semAparelho, detalhe: `comAparelho=${com.length}/${todasCom} semAparelho=${semAparelho}` };
