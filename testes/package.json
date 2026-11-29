@@ -127,6 +127,7 @@
     "test:marcacao-etapas": "node marcacao-etapas.navegador.mjs",
     "test:pre-marcacao-vencimento": "node sql-pre-marcacao-vencimento.test.mjs",
     "test:marcacao-tela": "node marcacao-tela.navegador.mjs",
+    "test:marcacao-carteirinha-foto": "node marcacao-carteirinha-foto.navegador.mjs",
     "test:lgpd": "node sql-lgpd.test.mjs",
     "test:lgpd-painel": "node lgpd-painel.navegador.mjs",
     "test:previsao-marcacao": "node sql-previsao-marcacao.test.mjs",

@@ -30,6 +30,8 @@ body.marc-aberta { overflow: hidden; }
 .marc-rodape { background: #fff; border-top: 1px solid var(--csi-border, #eaedf1); padding: 10px 16px; padding-bottom: max(10px, env(safe-area-inset-bottom)); display: flex; gap: 10px; }
 .marc-rodape > * { max-width: 640px; }
 .marc-bt { flex: 1; min-height: 50px; border-radius: 12px; font: inherit; font-weight: 700; font-size: 17px; cursor: pointer; border: 2px solid var(--csi-primary-strong, #006ba1); background: var(--csi-primary-strong, #006ba1); color: #fff; }
+.marc-foto-bts { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 6px; }
+.marc-foto-bts .marc-bt { flex: none; width: 100%; }
 .marc-bt.sec { background: #fff; color: var(--csi-primary-strong, #006ba1); }
 .marc-bt:disabled { opacity: .55; cursor: default; }
 .marc-bt.verde { background: #1f7a3d; border-color: #1f7a3d; }

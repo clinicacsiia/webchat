@@ -11,7 +11,7 @@ Tela inicial e identificação de quem será atendido (como antes) → **Começa
 | Procedimento | Lista com busca; procedimento **desativado** (pela configuração) aparece marcado "agendado pela equipe" e segue como pré-marcação |
 | Pagamento | Particular (mostra valor), Convênio ou **Não sei** |
 | Convênio / Plano | Listas + **Não sei** |
-| Carteirinha | Foto (câmera ou galeria) ou "Não tenho agora" (vira pré-marcação) |
+| Carteirinha | Dois botões (29/11/2026): **Tirar foto agora** (abre a câmera direto) e **Escolher da galeria**; ou "Não tenho agora" (vira pré-marcação). Antes era um botão só e alguns celulares abriam só a galeria. Só no teste: a tela do piloto (raiz) ainda tem o botão único. |
 | Horário | Dias e horários vindos da integração simulada; **regra de antecedência** (24 h, configurável) esconde o que é mais próximo |
 | Pré-marcação | Só aparece quando não dá para concluir: **Sim/Não**, período e dias |
 | Condições | Cancelamento e remarcação, com aceite |
