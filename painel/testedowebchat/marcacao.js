@@ -372,10 +372,12 @@
       mostrar('Qual é o seu plano?', `Convênio: ${nomeConv}. O plano está na carteirinha.`, h('div', {}, busca, nota, lista, h('div', { class: 'marc-lista', style: 'margin-top:10px' }, naoSei)), { botoes: botoesPadrao(), foco: false });
     },
     cart() {
-      const entrada = h('input', { type: 'file', accept: 'image/*', id: 'marcFoto', style: 'position:absolute;left:-9999px', 'aria-label': 'Foto da carteirinha' });
+      // Dois botões, porque só "image/*" deixa o celular escolher sozinho (em alguns abre só a galeria): um abre a CÂMERA direto (capture), o outro a galeria/arquivos.
+      const entrada = h('input', { type: 'file', accept: 'image/*', capture: 'environment', id: 'marcFoto', style: 'position:absolute;left:-9999px', 'aria-label': 'Tirar foto da carteirinha', tabindex: '-1' });
+      const galeria = h('input', { type: 'file', accept: 'image/*', id: 'marcFotoGaleria', style: 'position:absolute;left:-9999px', 'aria-label': 'Escolher foto da carteirinha na galeria', tabindex: '-1' });
       const prev = st.cart.foto ? h('img', { class: 'marc-foto', src: st.cart.foto, alt: 'Foto da carteirinha enviada' }) : null;
-      entrada.addEventListener('change', () => {
-        const f = entrada.files && entrada.files[0]; if (!f) return;
+      const lerFoto = (ent) => {
+        const f = ent.files && ent.files[0]; if (!f) return;
         const rd = new FileReader();
         rd.onload = () => {
           const im = new Image();
@@ -383,9 +385,15 @@
           im.onerror = () => erro('Não foi possível ler essa imagem. Tente outra foto.'); im.src = rd.result;
         };
         rd.readAsDataURL(f);
-      });
+        ent.value = '';   // permite escolher de novo a mesma foto
+      };
+      entrada.addEventListener('change', () => lerFoto(entrada));
+      galeria.addEventListener('change', () => lerFoto(galeria));
       mostrar('Foto da carteirinha', 'Envie uma foto da frente da carteirinha do convênio.', h('div', {},
-        prev, h('button', { class: 'marc-bt', type: 'button', onclick: () => entrada.click() }, st.cart.anexada ? 'Trocar a foto' : 'Tirar ou escolher foto'), entrada,
+        prev,
+        h('div', { class: 'marc-foto-bts' },
+          h('button', { class: 'marc-bt', id: 'marcFotoCamera', type: 'button', onclick: () => entrada.click() }, st.cart.anexada ? '📷 Tirar outra foto' : '📷 Tirar foto agora'),
+          h('button', { class: 'marc-bt sec', id: 'marcFotoGal', type: 'button', onclick: () => galeria.click() }, st.cart.anexada ? '🖼 Escolher outra da galeria' : '🖼 Escolher da galeria')), entrada, galeria,
         st.cart.anexada ? null : h('button', { class: 'marc-link', type: 'button', onclick: () => { st.cart.semAgora = true; salvar(); continuar(); } }, 'Não tenho agora'),
         st.cart.semAgora && !st.cart.anexada ? h('div', { class: 'marc-aviso' }, `Sem a foto, você faz uma pré-marcação e tem ${S.config().prazo_pre_horas} horas para enviá-la.`) : null), { botoes: botoesPadrao() });
     },
