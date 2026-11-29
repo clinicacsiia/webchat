@@ -9,6 +9,8 @@ const resultados = [];
 const registrar = (nome, ok, detalhe = '') => { resultados.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${nome}${detalhe ? '  -- ' + detalhe : ''}`); };
 const caso = async (nome, fn) => { try { const r = await fn(); registrar(nome, r.ok, r.detalhe); } catch (e) { registrar(nome, false, `exceção: ${String(e.message).split('\n')[0]}`); } };
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+// Sem login a tela inicial mostra o painel e o botão Entrar (não redireciona sozinha); o Entrar leva à página de acesso.
+const entrar = async (page) => { await page.waitForSelector('#btnEntrar', { state: 'visible', timeout: 10000 }); await page.click('#btnEntrar'); await page.waitForURL(/\/acesso\//, { timeout: 8000 }); };
 
 const { db } = await criarBancoProducao();
 const { q, anonimo } = ajudantes(db);
@@ -157,7 +159,7 @@ await caso('NOVA sessão com o PIN vencido continua exigindo o PIN: abrir o chat
   await trava();
   const conversa = await conversaAberta();
   const { page, ctx } = await abrir({ init: [[(c) => { try { localStorage.setItem('webchat.conversa.v1', JSON.stringify(c)); } catch { /* sem armazenamento */ } }, conversa]] });
-  await page.waitForURL(/\/acesso\//, { timeout: 8000 });
+  await entrar(page);
   await aguardaTexto(page, /Digite seu PIN/);
   await ctx.close(); return { ok: naPorta(page), detalhe: page.url() };
 });
@@ -165,7 +167,7 @@ await caso('NOVA sessão com o PIN vencido continua exigindo o PIN: abrir o chat
 await caso('depois do PIN certo aparece NA HORA a tela grande "Bem-vindo(a), Ana!" cobrindo o teclado (não dá para digitar o PIN de novo) enquanto o chat abre', async () => {
   await trava(); mundo.atrasar = { app_acesso_registrar: 1800 };
   const { page, ctx } = await abrir();
-  await page.waitForURL(/\/acesso\//, { timeout: 8000 }); await aguardaTexto(page, /Digite seu PIN/);
+  await entrar(page); await aguardaTexto(page, /Digite seu PIN/);
   const t0 = Date.now();
   for (const d of '1357') await page.locator(`.pad button[data-k="${d}"]`).click();
   await page.waitForSelector('#bv', { state: 'visible', timeout: 4000 });
@@ -185,7 +187,7 @@ await caso('depois do PIN certo aparece NA HORA a tela grande "Bem-vindo(a), Ana
 await caso('a conferência do cadastro e o registro do acesso saem JUNTOS: com a conferência demorando 1,2 s, o registro começa antes dela terminar (antes ficava na fila, atrás)', async () => {
   await trava(); mundo.chegadas.length = 0; mundo.atrasar = { app_pendencias: 1200 };
   const { page, ctx } = await abrir();
-  await page.waitForURL(/\/acesso\//, { timeout: 8000 }); await aguardaTexto(page, /Digite seu PIN/);
+  await entrar(page); await aguardaTexto(page, /Digite seu PIN/);
   mundo.chegadas.length = 0;
   await pinAcesso(page, '1357');
   await page.waitForURL((u) => !/\/acesso\//.test(String(u)), { timeout: 10000 });

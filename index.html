@@ -445,6 +445,29 @@
   .balao[hidden] { display: none; }
   #btnAcompanhar .balao { margin-left: 8px; height: 22px; min-width: 22px; font-size: 13px; box-shadow: none; }
   #formInicio.com-acesso #btnAddIrmao, #formInicio.com-acesso #listaIrmaos, #formInicio.com-acesso #fFilho, #formInicio.com-acesso label[for="fFilho"] { display: none; }   /* os nomes vêm do cadastro */
+  /* Com o acesso rápido, "Para quem é o atendimento?" não fica mais na tela inicial: é perguntado numa folha depois do Começar */
+  #formInicio.com-acesso #blocoQuem { display: none; }
+  /* Painel da clínica (propagandas e avisos): faixa que desliza para o lado, no lugar onde ficava a pergunta */
+  .painel-clinica { margin: 0 0 14px; }
+  .painel-clinica[hidden] { display: none; }
+  .painel-faixa { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin: 0 -16px; padding: 2px 16px 4px; scroll-padding: 0 16px; }
+  .painel-faixa::-webkit-scrollbar { display: none; }
+  .painel-card { flex: 0 0 100%; scroll-snap-align: start; box-sizing: border-box; min-height: 128px; border-radius: var(--radius-lg); padding: 16px; color: #fff; display: flex; flex-direction: column; justify-content: center; gap: 6px; text-decoration: none; background: linear-gradient(135deg, var(--csi-primary-strong) 0, var(--csi-sidebar-bg) 100%) center / cover no-repeat; box-shadow: var(--shadow-md); position: relative; overflow: hidden; }
+  .painel-card.tom-claro { background-image: linear-gradient(135deg, #e3f3fc 0, #cfe9f8 100%); color: var(--csi-sidebar-bg); box-shadow: var(--shadow-sm); border: 1px solid var(--csi-border); }
+  .painel-card.com-imagem::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(30,58,95,.82) 0, rgba(30,58,95,.25) 100%); }
+  .painel-card > * { position: relative; }
+  .painel-card strong { font-size: calc(19px * var(--esc)); line-height: 1.2; }
+  .painel-card span { font-size: calc(15.5px * var(--esc)); line-height: 1.4; opacity: .95; }
+  .painel-card em { align-self: flex-start; font-style: normal; font-weight: 700; font-size: calc(14.5px * var(--esc)); margin-top: 4px; padding: 6px 14px; min-height: 32px; box-sizing: border-box; border-radius: 999px; background: rgba(255,255,255,.2); border: 1px solid rgba(255,255,255,.55); }
+  .painel-card.tom-claro em { background: #fff; border-color: var(--csi-primary-strong); color: var(--csi-primary-strong); }
+  .painel-pontos { display: flex; justify-content: center; gap: 7px; margin-top: 8px; }
+  .painel-pontos i { width: 8px; height: 8px; border-radius: 50%; background: var(--csi-border); transition: background-color .2s, transform .2s; }
+  .painel-pontos i.on { background: var(--csi-primary-strong); transform: scale(1.25); }
+  .painel-pontos[hidden] { display: none; }
+  /* Visitante (ainda sem login): só o painel, o botão Entrar e os dados da clínica */
+  a.btn-entrar { display: block; box-sizing: border-box; width: 100%; text-align: center; text-decoration: none; margin: 0 0 14px; }
+  a.btn-entrar[hidden] { display: none; }
+  .inicio.visitante .conta-faixa, .inicio.visitante #formInicio, .inicio.visitante #linkAcompanhar, .inicio.visitante #btnHistoricoForm, .inicio.visitante #btnPrevisaoEntrada, .inicio.visitante #dicaPrevisaoEntrada { display: none; }
   .pin-pontos { display: flex; justify-content: center; gap: 16px; margin: 14px 0 4px; }
   .pin-pontos i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--verde); }
   .pin-pontos i.on { background: var(--verde); }
@@ -669,6 +692,13 @@
         <button type="button" class="link-add" id="btnContaSair" hidden>Sair da conta</button>
       </span>
     </div>
+    <!-- Painel da clínica: propagandas e avisos (conteúdo em PAINEL_CLINICA, no script). Só visual; some se a lista estiver vazia. -->
+    <section class="painel-clinica" id="painelClinica" aria-label="Novidades da clínica" hidden>
+      <div class="painel-faixa" id="painelFaixa"></div>
+      <div class="painel-pontos" id="painelPontos" aria-hidden="true" hidden></div>
+    </section>
+    <!-- Quem ainda não entrou: o Entrar fica no lugar do Começar e leva ao login ou cadastro (volta aqui depois) -->
+    <a class="btn-primario btn-entrar" id="btnEntrar" href="acesso/?voltar=chat" hidden>Entrar</a>
     <form id="formInicio" novalidate>
       <div class="volta" id="blocoVolta" hidden>
         <p class="volta-dados" id="voltaDados"></p>
@@ -784,7 +814,7 @@
   const CHAVE_HIST = 'webchat.historico.v1';   // as últimas conversas deste aparelho (cada uma com o seu token): dá para voltar a elas
   const MAX_HIST = 5;                          // mínimo pedido: 3
   // Muda a cada alteração do chat. Cópia de mensagens guardada por outra versão é descartada (era isso que mostrava conversa velha e travada).
-  const VERSAO_APP = '2026.11.27-1';
+  const VERSAO_APP = '2026.11.29-1';
   // Mesmas regras do banco (fluxo_nome_ok, fluxo_telefone_ok, fluxo_email_ok): o banco confere de novo, aqui é só para avisar logo.
   const LET = 'A-Za-zÀ-ÖØ-öø-ÿ';
   const nomeCompletoOk = (v) => { const t = String(v || '').trim(); return t.length >= 5 && t.length <= 120 && new RegExp(`^[${LET}][${LET}'’.-]*( +[${LET}][${LET}'’.-]*)+$`).test(t) && t.split(/ +/).filter((w) => w.replace(new RegExp(`[^${LET}]`, 'g'), '').length >= 2).length >= 2; };
@@ -949,10 +979,70 @@
     if (salvo) el.voltaDados.textContent = `${salvo.nome} · ${salvo.telefone}`;
     el.boasForm.hidden = !!(salvo || acessoPerfil);   // quem volta já sabe o que fazer: vai direto à pergunta
     atualizarAcessoHistorico();
-    if (!manterEscolha) escolha = null;
+    if (!manterEscolha) { escolha = null; acessoSel = null; }   // com o acesso rápido, "para quem" é perguntado a cada Começar
     irmaosForm = []; modoIrmaos = 'um_de_cada_vez';
     desenharQuem();
-    if (manterEscolha) setTimeout(() => el.fFilho.focus(), 50);
+    aplicarVisitante();
+    if (manterEscolha && !visitante) setTimeout(() => el.fFilho.focus(), 50);
+  }
+  /* Visitante = ainda sem login (PIN obrigatório ligado e sem acesso valendo): a tela inicial mostra o painel e o botão Entrar, que leva ao login ou cadastro.
+     Não abre conversa nenhuma; o servidor também recusa (pin_obrigatorio) se alguém tentar por fora. */
+  let visitante = false;
+  function aplicarVisitante() {
+    el.telaInicio.classList.toggle('visitante', visitante);
+    const entrar = $('#btnEntrar'); entrar.hidden = !visitante;
+    if (!visitante) return;
+    entrar.href = portaRaiz() + 'acesso/?voltar=chat';
+    el.tituloInicio.textContent = 'Bem-vindo(a)!';
+    el.boasForm.hidden = false; el.boasForm.textContent = 'Entre ou crie o seu acesso para agendar, com o celular e um PIN de 4 números.';
+    el.acoesSaudacao.hidden = true; el.btnMenu.hidden = true; el.btnVoltarInicio.hidden = true;
+  }
+  function mostrarVisitante() {
+    visitante = true; portaMostrar(false);
+    conv = null;   // só na memória: a conversa continua guardada no aparelho e volta depois do login
+    mostrarForm();
+    return true;
+  }
+
+  /* ---------- painel da clínica (propagandas e avisos na tela inicial) ----------
+     Só visual: para trocar, editar a lista abaixo. Cada item: { titulo, texto, imagem?, link?, botao?, claro? }.
+     imagem = caminho em img/ (fundo do cartão); link = endereço aberto ao tocar (botao = texto do botãozinho); claro = fundo claro com letra azul. Lista vazia = painel escondido. */
+  const PAINEL_CLINICA = [
+    { titulo: 'Agende seus exames pelo celular', texto: 'Escolha o exame, o dia e o horário aqui mesmo, sem fila e sem ligar.' },
+    { titulo: 'Seus laudos em PDF', texto: 'Acompanhe seus pedidos, remarque ou cancele e baixe o laudo quando estiver pronto.', claro: true },
+    { titulo: 'Horário de atendimento', texto: 'Seg a Sex: 7h às 18h30 · Sáb: 8h às 12h. Rua Teixeira de Barros, 27, Brotas.', link: 'https://www.google.com/maps/search/?api=1&query=Rua+Teixeira+de+Barros%2C+27%2C+Brotas%2C+Salvador+-+BA', botao: 'Ver no mapa' }
+  ];
+  let painelTimer = null;
+  function desenharPainel() {
+    const box = $('#painelClinica'), faixa = $('#painelFaixa'), pontos = $('#painelPontos');
+    const itens = PAINEL_CLINICA.filter((x) => x && x.titulo);
+    box.hidden = !itens.length;
+    if (!itens.length) return;
+    faixa.replaceChildren(...itens.map((x) => {
+      const filhos = [h('strong', {}, x.titulo), ...(x.texto ? [h('span', {}, x.texto)] : []), ...(x.link && x.botao ? [h('em', {}, x.botao)] : [])];
+      const cls = 'painel-card' + (x.claro ? ' tom-claro' : '') + (x.imagem ? ' com-imagem' : '');
+      const cartaoPainel = x.link ? h('a', { class: cls, href: x.link, target: '_blank', rel: 'noopener' }, ...filhos) : h('div', { class: cls }, ...filhos);
+      if (x.imagem) cartaoPainel.style.backgroundImage = `url("${String(x.imagem).replace(/"/g, '')}")`;
+      return cartaoPainel;
+    }));
+    pontos.hidden = itens.length < 2;
+    pontos.replaceChildren(...itens.map((_, i) => h('i', { class: i === 0 ? 'on' : '' })));
+    const marcar = () => {
+      const i = Math.min(itens.length - 1, Math.round(faixa.scrollLeft / Math.max(1, faixa.firstElementChild.getBoundingClientRect().width + 12)));
+      [...pontos.children].forEach((p, k) => p.classList.toggle('on', k === i));
+    };
+    faixa.addEventListener('scroll', marcar, { passive: true });
+    clearInterval(painelTimer);
+    if (itens.length > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      let parado = false;
+      faixa.addEventListener('touchstart', () => { parado = true; }, { passive: true });
+      painelTimer = setInterval(() => {
+        if (parado || document.hidden || el.telaInicio.hidden) return;
+        const larg = faixa.firstElementChild.getBoundingClientRect().width + 12;
+        const fim = faixa.scrollLeft + faixa.clientWidth >= faixa.scrollWidth - 4;
+        faixa.scrollTo({ left: fim ? 0 : faixa.scrollLeft + larg, behavior: 'smooth' });
+      }, 6000);
+    }
   }
   function naoSouEu() {
     apagarLocal(CHAVE_PERFIL); apagarLocal(CHAVE_CONVERSA); apagarLocal(CHAVE_MSGS); apagarLocal(CHAVE_HIST);   // aparelho de outra pessoa: nada do paciente anterior fica
@@ -1051,6 +1141,30 @@
   }
   // Acesso rápido: as pessoas vêm do cadastro (Eu, cada filho, Todos os filhos). Usa o que o chat já tem: filho + irmãos "juntos" ou "um de cada vez".
   let acessoSel = null;   // 'eu' | id do filho | 'filhos'
+  function cartoesQuemAcesso(pick) {
+    const kids = acessoPerfil.filhos || [];
+    return [
+      cartao('Para mim', '', acessoSel === 'eu', pick('eu')),
+      ...kids.map((k) => cartao('Para ' + primeiroNome(k.nome), '', acessoSel === k.id, pick(k.id))),
+      ...(kids.length > 1 ? [cartao('Todos os filhos', 'Juntos ou separados', acessoSel === 'filhos', pick('filhos'))] : [])];
+  }
+  // Depois do Começar: com filhos no cadastro, "Para quem é o atendimento?" abre numa folha; ao escolher, o atendimento começa.
+  // "Todos os filhos" ainda pergunta, na mesma folha, se é um pedido por filho ou todos juntos.
+  function perguntarQuem() {
+    const f = abrirFolha('Para quem é o atendimento?');
+    const seguir = () => { fecharFolha(); iniciar({ preventDefault() {} }); };
+    const grupo = h('div', { class: 'unidades dois', id: 'folhaQuem', role: 'radiogroup', 'aria-label': 'Para quem é o atendimento?' });
+    grupo.append(...cartoesQuemAcesso((id) => () => {
+      acessoSel = id; desenharQuem();
+      if (id !== 'filhos') { seguir(); return; }
+      const total = (acessoPerfil.filhos || []).length;
+      $('#folhaTitulo').textContent = 'Como você prefere agendar?';
+      f.corpo.replaceChildren(h('div', { class: 'unidades dois', id: 'folhaModo', role: 'radiogroup', 'aria-label': 'Como você prefere agendar?' },
+        cartao('Um de cada vez', 'Cada filho(a) com o seu pedido', false, () => { modoIrmaos = 'um_de_cada_vez'; seguir(); }),
+        cartao(total === 2 ? 'Os dois juntos' : 'Todos juntos', 'Mesmo pedido, horários em sequência', false, () => { modoIrmaos = 'juntos'; seguir(); })));
+    }));
+    f.corpo.replaceChildren(grupo);
+  }
   function desenharQuemAcesso() {
     const kids = acessoPerfil.filhos || [];
     if (acessoSel && !(acessoSel === 'eu' || (acessoSel === 'filhos' && kids.length > 1) || kids.some((k) => k.id === acessoSel))) acessoSel = null;
@@ -1059,11 +1173,7 @@
     else if (acessoSel === 'filhos') { escolha = { tipo: 'filho' }; el.fFilho.value = kids[0].nome; irmaosForm = kids.slice(1, 1 + MAX_IRMAOS).map((k) => k.nome); }
     else if (acessoSel) { const k = kids.find((x) => x.id === acessoSel); escolha = { tipo: 'filho' }; el.fFilho.value = k.nome; irmaosForm = []; }
     else escolha = null;
-    const pick = (id) => () => { acessoSel = id; el.erroForm.textContent = ''; desenharQuem(); };
-    el.fQuem.replaceChildren(
-      cartao('Para mim', '', acessoSel === 'eu', pick('eu')),
-      ...kids.map((k) => cartao('Para ' + primeiroNome(k.nome), '', acessoSel === k.id, pick(k.id))),
-      ...(kids.length > 1 ? [cartao('Todos os filhos', 'Juntos ou separados', acessoSel === 'filhos', pick('filhos'))] : []));
+    el.fQuem.replaceChildren(...cartoesQuemAcesso((id) => () => { acessoSel = id; el.erroForm.textContent = ''; desenharQuem(); }));
     const filho = !!escolha && escolha.tipo === 'filho';
     el.lNome.textContent = filho ? 'Seu nome (responsável)' : 'Seu nome completo';
     const at = $('#aceiteTxt'); if (at) at.replaceChildren(...textoAceite(filho));
@@ -1614,6 +1724,7 @@
     const salvo = perfilSalvo();
     const nome = salvo ? salvo.nome : el.fNome.value.trim(), telTxt = salvo ? salvo.telefone : el.fTel.value, tel = telTxt.replace(/\D/g, '');
     const email = salvo ? salvo.email : el.fEmail.value.trim();
+    if (!escolha && acessoPerfil) { perguntarQuem(); return; }   // acesso rápido: a pergunta vem depois do Começar
     if (!escolha) { el.erroForm.textContent = 'Toque em "Para mim" ou em "Para meu filho(a)".'; el.blocoQuem.scrollIntoView({ block: 'center' }); return; }
     const filho = escolha.tipo === 'filho', nomeFilho = el.fFilho.value.trim();
     if (!nomeCompletoOk(nome)) { el.erroForm.textContent = filho ? 'Informe o seu nome completo (responsável), com nome e sobrenome.' : 'Informe seu nome completo, com nome e sobrenome.'; el.fNome.focus(); return; }
@@ -3862,7 +3973,7 @@
     if (dev && acessoRede) { portaMostrar(false); portaVigiar(); return false; }   // sem rede para conferir: não tranca
     const ok = !!(dev && acessoPerfil && !acessoTrava && acessoPend === 0);
     if (ok) { portaMostrar(false); portaVigiar(); return false; }
-    return irParaPorta();
+    return mostrarVisitante();   // sem login: painel + Entrar (o Entrar leva à página de acesso)
   }
   // Se a pergunta ao servidor falhar (rede ruim, erro passageiro) e neste aparelho o PIN já era obrigatório, continua obrigatório: falha de leitura não pode abrir a porta.
   function portaLembrada() {
@@ -3887,7 +3998,7 @@
     const dev = acessoDev();
     if (dev) { try { await db.rpc('app_sair', { p_token: dev }); } catch { /* sai deste aparelho mesmo assim */ } }
     apagarLocal(ACESSO_CHAVE); acessoPerfil = null; acessoTrava = false; acessoSel = null; escolha = null;
-    if (acessoPorta && acessoPorta.obrigatorio) { try { sessionStorage.removeItem('csi_porta_tent'); } catch { /* ignora */ } irParaPorta(); return; }
+    if (acessoPorta && acessoPorta.obrigatorio) { mostrarVisitante(); return; }
     atualizarAcessoUI();
   }
   // Teclado do PIN dentro do chat (a mesma regra da página /acesso/: o servidor confere, bloqueia depois de 5 erros).
@@ -4138,6 +4249,7 @@
     el.empresa.textContent = config.nome_empresa === NOME_CLINICA ? 'CSI · Clínica de Saúde e Imagem' : config.nome_empresa;
     if (config.boas_vindas && config.boas_vindas.length <= 90) el.boasForm.textContent = config.boas_vindas;
     aplicarEntrada();
+    desenharPainel();
     rotuloPiloto();
     iniciarFaixaApp();
     iniciarSentinela();

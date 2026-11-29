@@ -75,6 +75,13 @@ const texto = (page) => page.evaluate(() => document.body.innerText);
 const aguardaTexto = (page, re, ms = 8000) => page.waitForFunction((s) => new RegExp(s).test(document.body.innerText), re.source, { timeout: ms });
 const passoDaUltima = async (page) => page.evaluate(() => { const w = [...document.querySelectorAll('#msgs .widget')].pop(); return w ? w.dataset.tipo : null; });
 const rotulosCampos = (page) => page.$$eval('#msgs .widget form label', (ls) => ls.map((l) => l.textContent.trim()));
+// Com o acesso rápido, "para quem" é perguntado depois do Começar, numa folha (e "Todos os filhos" ainda pergunta o modo: 'um' = um de cada vez, 'juntos').
+const comecarPara = async (page, rotulo, modo) => {
+  await page.click('#btnIniciar');
+  await page.waitForSelector('#folhaQuem', { timeout: 8000 });
+  await page.click(`#folhaQuem .unidade >> text=${rotulo}`);
+  if (rotulo === 'Todos os filhos') { await page.waitForSelector('#folhaModo', { timeout: 8000 }); await page.click(`#folhaModo .unidade >> nth=${modo === 'juntos' ? 1 : 0}`); }
+};
 const aceites = async (page) => { if (await page.locator('#fAceite').isVisible()) await page.check('#fAceite'); await page.check('#fPrevisao'); };
 
 // ================================================================= interruptor desligado: o chat é o de sempre
@@ -140,12 +147,11 @@ await caso('1ª conversa "Para mim": nome e celular vêm do cadastro (travados);
   sessaoAna = await abrir();
   const { page } = sessaoAna;
   await aguardaTexto(page, /Olá, Ana!/);
-  await page.click('#fQuem .unidade >> text=Para mim');
   const nomeTravado = await page.evaluate(() => { const n = document.getElementById('fNome'), t = document.getElementById('fTel'); return n.readOnly && t.readOnly && n.value === 'Ana Souza Teste' && /99123-0001/.test(t.value); });
   const email = await page.isVisible('#fEmail');
   await page.fill('#fEmail', 'ana@exemplo.invalid');
   await aceites(page);
-  await page.click('#btnIniciar');
+  await comecarPara(page, 'Para mim');
   await page.waitForSelector('#msgs .widget[data-tipo="campos"]', { timeout: 10000 });
   const rotulos = await rotulosCampos(page);
   return { ok: nomeTravado && email && rotulos.some((r) => /CPF/.test(r)) && rotulos.some((r) => /nascimento/i.test(r)), detalhe: rotulos.join(' | ') };
@@ -171,10 +177,9 @@ await caso('2ª conversa "Para mim" (aparelho que já conhece o e-mail): sem per
   const s = await abrir();
   const { page } = s;
   await aguardaTexto(page, /Olá, Ana!/);
-  await page.click('#fQuem .unidade >> text=Para mim');
   await aceites(page);
   const antes = mundo.chamadas.length;
-  await page.click('#btnIniciar');
+  await comecarPara(page, 'Para mim');
   // aparece "Exame/Consulta" sem passar por um formulário de CPF
   await aguardaTexto(page, /Seus dados continuam os mesmos/, 12000);
   const cartao = await texto(page);
@@ -196,9 +201,8 @@ await caso('conversa "Para Leo": o chat pergunta o CPF dele uma vez (o da mãe n
   sessaoLeo = await abrir();
   const { page } = sessaoLeo;
   await aguardaTexto(page, /Olá, Ana!/);
-  await page.click('#fQuem .unidade >> text=Para Leo');
   await aceites(page);
-  await page.click('#btnIniciar');
+  await comecarPara(page, 'Para Leo');
   await page.waitForSelector('#msgs .widget[data-tipo="campos"]', { timeout: 10000 });
   const rotulos = await rotulosCampos(page);
   const campos = page.locator('#msgs .widget form input');
@@ -214,9 +218,8 @@ await caso('conversa "Para Leo": o chat pergunta o CPF dele uma vez (o da mãe n
 await caso('Leo de novo: não pergunta mais; Lia (sem CPF salvo) ainda pergunta', async () => {
   const s = await abrir(); const { page } = s;
   await aguardaTexto(page, /Olá, Ana!/);
-  await page.click('#fQuem .unidade >> text=Para Leo');
   await aceites(page);
-  await page.click('#btnIniciar');
+  await comecarPara(page, 'Para Leo');
   if (await page.locator('#dupNova').isVisible({ timeout: 1500 }).catch(() => false)) await page.click('#dupNova');
   await aguardaTexto(page, /Os dados de Leo continuam os mesmos/, 12000);
   await page.click('#msgs .widget button:has-text("Sim, são os mesmos")');
@@ -227,25 +230,43 @@ await caso('Leo de novo: não pergunta mais; Lia (sem CPF salvo) ainda pergunta'
   await s.ctx.close();
   const s2 = await abrir(); const p2 = s2.page;
   await aguardaTexto(p2, /Olá, Ana!/);
-  await p2.click('#fQuem .unidade >> text=Para Lia');
   await aceites(p2);
-  await p2.click('#btnIniciar');
+  await comecarPara(p2, 'Para Lia');
   await p2.waitForSelector('#msgs .widget[data-tipo="campos"]', { timeout: 10000 });
   const liaPergunta = await p2.evaluate(() => [...document.querySelectorAll('#msgs .widget form label')].some((l) => /CPF/.test(l.textContent)));
   await s2.ctx.close();
   return { ok: !leoPergunta && liaPergunta, detalhe: `Leo pergunta: ${leoPergunta}; Lia pergunta: ${liaPergunta}` };
 });
 
+// ================================================================= "Para quem" só depois do Começar
+await caso('com filhos: a tela inicial não mostra "Para quem"; tocar em Começar abre a pergunta numa folha e NÃO cria conversa até escolher', async () => {
+  const { page, ctx } = await abrir();
+  await aguardaTexto(page, /Olá, Ana!/);
+  const escondido = await page.locator('#blocoQuem').isHidden();
+  await aceites(page);
+  const antes = (await q(`select count(*)::int n from public.conversas`))[0].n;
+  await page.click('#btnIniciar');
+  await page.waitForSelector('#folhaQuem', { timeout: 8000 });
+  const cartoes = await page.$$eval('#folhaQuem .unidade strong', (n) => n.map((x) => x.textContent));
+  await espera(500);
+  const meio = (await q(`select count(*)::int n from public.conversas`))[0].n;
+  await page.click('#folhaFechar');
+  const fechou = await page.locator('#folha').isHidden(), semConversa = await page.locator('#telaChat').isHidden();
+  await ctx.close();
+  return { ok: escondido && cartoes.join('|') === 'Para mim|Para Leo|Para Lia|Todos os filhos' && meio === antes && fechou && semConversa, detalhe: cartoes.join('|') };
+});
+
 // ================================================================= Todos os filhos
 await caso('"Todos os filhos" usa os irmãos do chat: Leo primeiro, Lia na fila, com a escolha "mesmo pedido / um de cada vez"', async () => {
   const s = await abrir(); const { page } = s;
   await aguardaTexto(page, /Olá, Ana!/);
-  await page.click('#fQuem .unidade >> text=Todos os filhos');
-  const modos = await page.$$eval('#fModoIrmaos .unidade strong', (n) => n.map((x) => x.textContent));
   const nomesDigitaveis = await page.isVisible('#fFilho');
-  await page.click('#fModoIrmaos .unidade >> nth=1');
   await aceites(page);
   await page.click('#btnIniciar');
+  await page.waitForSelector('#folhaQuem', { timeout: 8000 }); await page.click('#folhaQuem .unidade >> text=Todos os filhos');
+  await page.waitForSelector('#folhaModo', { timeout: 8000 });
+  const modos = await page.$$eval('#folhaModo .unidade strong', (n) => n.map((x) => x.textContent));
+  await page.click('#folhaModo .unidade >> nth=1');
   if (await page.locator('#dupNova').isVisible({ timeout: 1500 }).catch(() => false)) await page.click('#dupNova');   // já há conversa aberta do Leo: abre outra mesmo assim
   await page.waitForSelector('#proximo:not([hidden])', { timeout: 12000 });
   const prox = await page.textContent('#proximoTxt');
