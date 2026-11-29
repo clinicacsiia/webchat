@@ -1,6 +1,7 @@
 // FLUXOGRAMA: entrada (POST {consulta: id do procedimento, pagador: "Particular" | operadora, janela?: 0..2} vindo do site da clínica) -> validação (origem, formato, limite por IP)
 //   -> processamento (consulta -> CBOS da especialidade liberada na API; pagador -> plano do Klingo; GET /agenda/horarios SÓ LEITURA; sem dado de paciente) -> persistência (NENHUMA: não grava no banco)
 //   -> saída ({ok, estado, horarios: [{data, hora, profissional, unidade}]}; nunca corpo de erro do Klingo)
+// Versão 1.2 — 29/11/2026 / Mudança: convênio desativado ou suspenso no painel (convenio_ativo) devolve "sem_plano/convenio_inativo" em vez de horários.
 // Versão 1.1 — 24/11/2026 (revisão): 403 do Klingo só vira "sem horário" se o texto indicar falta de médico credenciado; limite de horários 600→1500 com aviso `truncado`; devolve `profissionalId`; IP do cliente não forjável; caches com teto; "sem_plano" também em cache.
 // Versão 1.0 — 24/11/2026 / Mudança: função NOVA, só de leitura, para o ambiente de testes (/painel/testedowebchat/) mostrar os horários reais do Klingo sem abrir conversa no banco.
 //   Não marca, não reserva, não grava, não usa cota global (que grava no banco): protege o Klingo com limite por IP (20/min), cache de 60 s e janela de 14 dias.
@@ -60,6 +61,11 @@ Deno.serve(async (req: Request) => {
   const { data: esps } = await sb.from("klingo_especialidade").select("cbos, procedimentos").eq("liberada_api", true);
   const esp = (esps ?? []).find((e: { cbos: string; procedimentos: number[] }) => e.procedimentos.includes(consulta));
   if (!esp) { const r = { ok: true, estado: "fora_do_escopo", motivo: "A API do Klingo não oferece horários desta consulta; só a equipe agenda.", horarios: [] }; podar(cache, MAX_CACHE); cache.set(chaveCache, { t: agora, corpo: r }); return json(r); }
+
+  // 1b) convênio desativado ou suspenso no painel não mostra horário (mesma regra do chat real)
+  const { data: ativo, error: eAtivo } = await sb.rpc("convenio_ativo", { p_operadora: pagador });
+  if (eAtivo) return json({ ok: false, estado: "indisponivel", motivo: "erro_banco" });
+  if (ativo === false) return json({ ok: true, estado: "sem_plano", motivo: "convenio_inativo", horarios: [] });
 
   // 2) pagador -> plano do Klingo (mesma tradução do chat)
   const { data: pl } = await sb.rpc("klingo_plano_resolver", { p_operadora: pagador });

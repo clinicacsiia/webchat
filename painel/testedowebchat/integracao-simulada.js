@@ -2,7 +2,7 @@
    Nada aqui usa rede: catálogo, convênios, horários, marcação e solicitações são FICTÍCIOS e ficam só neste navegador (localStorage "teste_*").
    O contrato (nomes e formatos) espelha as funções reais do motor, para a troca futura ser pontual:
      catalogo()            ~ chat_exames_buscar / chat_consultas
-     convenios()           ~ convênios que restringem as agendas (reais, do catalogo_agenda)
+     convenios()           ~ convênios aceitos e ativos, AO VIVO do banco (função teste-opcoes-klingo, só leitura)
      disponibilidade()     ~ chat_horarios / chat-agenda-api   (HOJE: horários REAIS do Klingo ao vivo, pela função teste-agenda-klingo, só leitura)
      marcar()              ~ chat_horario_escolher + klingo-executar   (aqui NUNCA chama o Klingo)
      solicitacoes*()       ~ app_pedidos / "Acompanhe seus pedidos"
@@ -55,15 +55,30 @@
   const bonito = (n) => String(n).toLowerCase().split(' ').map((w, i) => (i && NOME_MIN.includes(w) ? (w === 's/a' ? 'S/A' : w) : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
   const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   const pid = (procId) => Number(String(procId).replace(/^c-/, ''));
-  const REAL = () => window.CSI_AGENDA_REAL || { convenios: [], consultasNaApi: [] };
-  const naApi = (procId) => REAL().consultasNaApi.includes(pid(procId));
-  function convenios_() { return REAL().convenios.map((o) => ({ id: o, nome: bonito(o) })).concat([{ id: 'OUTRO', nome: 'Outro convênio' }]); }
+  // Convênios aceitos e consultas que a API oferece: AO VIVO do banco (função teste-opcoes-klingo, só leitura), com cache de 30 s no navegador.
+  // Convênio desativado ou suspenso no painel some da lista, como no chat real. Se a consulta falhar, NÃO se inventa lista: só "Outro convênio" (texto livre) e o servidor decide as consultas.
+  const FN_OPCOES = 'https://nrvuynjwcgwpjdptkiay.supabase.co/functions/v1/teste-opcoes-klingo';
+  let opcoesCache = null;
+  async function opcoes() {
+    if (opcoesCache && Date.now() - opcoesCache.t < 30000) return opcoesCache.r;
+    let r = { ok: false, convenios: [], consultasNaApi: null };
+    try {
+      const resp = await fetch(FN_OPCOES, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CHAVE_PUB, Authorization: 'Bearer ' + CHAVE_PUB }, body: '{}' });
+      const d = await resp.json();
+      if (d && d.ok && Array.isArray(d.convenios) && Array.isArray(d.consultasNaApi)) r = { ok: true, convenios: d.convenios, consultasNaApi: d.consultasNaApi };
+    } catch { /* fica a lista vazia */ }
+    if (r.ok) opcoesCache = { t: Date.now(), r };
+    return r;
+  }
+  // Sem a lista (falha de rede) não se bloqueia a consulta: a função teste-agenda-klingo responde "fora_do_escopo" quando a API não oferece.
+  const naApi = async (procId) => { const o = await opcoes(); return o.consultasNaApi ? o.consultasNaApi.includes(pid(procId)) : true; };
+  async function convenios_() { const o = await opcoes(); return o.convenios.map((n) => ({ id: n, nome: bonito(n) })).concat([{ id: 'OUTRO', nome: 'Outro convênio' }]); }
   // Uma consulta ao vivo (3 janelas = 45 dias), com cache de 60 s no navegador. Devolve { estado, motivo, slots, consultadoEm }.
   const vivo = new Map();
   async function buscarAoVivo(procId, pagador) {
     const c = config();
     if (c.simular_falha) return { estado: 'indisponivel', motivo: 'simulado', slots: [] };
-    if (!naApi(procId)) return { estado: 'fora_do_escopo', motivo: 'Esta consulta é agendada apenas pela equipe.', slots: [] };
+    if (!(await naApi(procId))) return { estado: 'fora_do_escopo', motivo: 'Esta consulta é agendada apenas pela equipe.', slots: [] };
     const chave = pid(procId) + '|' + String(pagador).toLowerCase() + '|' + c.antecedencia_horas, c0 = vivo.get(chave);
     if (c0 && Date.now() - c0.t < 60000) return c0.r;
     const chamar = async (janela) => {
@@ -99,7 +114,8 @@
   // Consultas oferecidas. As que a API do Klingo não oferece ficam marcadas (a equipe agenda → pré-marcação).
   async function catalogo() {
     const c = config();
-    return CATALOGO.map((p) => Object.assign({}, p, { ativo: !c.exames_inativos.includes(p.id), naApi: naApi(p.id) }));
+    const o = await opcoes();
+    return CATALOGO.map((p) => Object.assign({}, p, { ativo: !c.exames_inativos.includes(p.id), naApi: o.consultasNaApi ? o.consultasNaApi.includes(pid(p.id)) : true }));
   }
   // Médicas com horário real para o pagador (e quantos horários passam na regra de antecedência).
   async function medicos(procId, pagador = '') {

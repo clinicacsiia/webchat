@@ -1,5 +1,6 @@
 // FLUXOGRAMA: entrada (POST {operadora, busca?} vindo do site da clínica) -> validação (origem, formato, limite por IP) -> processamento (convênio da operadora em klingo_plano_map; lista de planos pela função STABLE plano_exato_itens; filtro por texto)
 //   -> persistência (NENHUMA) -> saída ({ok, total, itens: [{valor, rotulo}]} com no máximo 40 itens; "valor" é o id do plano no Klingo)
+// Versão 1.2 — 29/11/2026 / Mudança: convênio desativado ou suspenso no painel (convenio_ativo) não devolve planos.
 // Versão 1.1 — 24/11/2026 (revisão): IP do cliente não forjável; mapa de limites com teto.
 // Versão 1.0 — 24/11/2026 / Mudança: função NOVA, só de leitura, do ambiente de testes (/painel/testedowebchat/): lista e pesquisa os planos reais de cada convênio (ex.: SulAmérica tem 1.368).
 //   Não chama o Klingo, não grava no banco, não devolve dado de paciente. O "valor" escolhido volta ao teste-agenda-klingo como "OPERADORA#valor" (mesma regra do chat: plano exato).
@@ -7,7 +8,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const ORIGENS = ["https://clinicacsiia.github.io"];
 const LIMITE_POR_MIN = 60, MAX_ITENS = 40, CACHE_S = 600;
-const semAcento = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const semAcento = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const clienteIp = (req: Request) => {   // o cliente pode escrever o começo de x-forwarded-for; vale o IP que a plataforma informa ou o ÚLTIMO item
   const direto = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-real-ip");
   if (direto) return direto.trim();
@@ -43,6 +44,9 @@ Deno.serve(async (req: Request) => {
   const { data: m } = await sb.from("klingo_plano_map").select("convenio_id, plano_id, origem, operadora").neq("origem", "nao_atende").eq("operadora", operadora).limit(1);
   const mapa = (m ?? [])[0] as { convenio_id: number | null; plano_id: number | null } | undefined;
   if (!mapa || !mapa.convenio_id) return json({ ok: true, total: 0, exato: false, itens: [] });
+  const { data: ativo, error: eAtivo } = await sb.rpc("convenio_ativo", { p_operadora: operadora });   // mesma regra do chat real: desativado ou suspenso pela gestão não oferece planos
+  if (eAtivo) return json({ ok: false, motivo: "indisponivel" });
+  if (ativo === false) return json({ ok: true, total: 0, exato: false, itens: [], motivo: "convenio_inativo" });
 
   let c0 = cache.get(mapa.convenio_id);
   if (!c0 || agora - c0.t > CACHE_S * 1000) {
