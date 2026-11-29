@@ -28,7 +28,7 @@ Barra de progresso, Voltar/Continuar sem perder dados (o estado fica guardado), 
 
 ## Segurança deste ambiente
 - Dados 100% fictícios, guardados só no navegador (`teste_*`); apagar em **⚙ Configurar teste > Apagar dados do teste**.
-- A rede para o Supabase é barrada na própria página: **só `chat_config` (leitura)** passa. **Única exceção (25/11/2026, pedido do dono):** `integracao-simulada.js` envia cada solicitação à função `pre_marcacao_registrar` (ver abaixo), sem foto da carteirinha. Sem RPC, sem login, sem Edge Function, sem push, sem service worker. Nada chega ao Klingo nem ao banco, e nenhum aviso real é disparado.
+- A rede para o Supabase é barrada na própria página: passam **`chat_config` (leitura)** e, desde 29/11/2026 (pedido do dono: o login do teste tem de ser o mesmo que faz o cadastro completo), **a porta do acesso rápido** (`app_porta`, `app_ativo`, `app_perfil`, `app_pendencias`, `app_desbloquear`, `app_sair`). Elas só identificam a pessoa (celular + PIN) e levam à página `acesso/` deste teste, que faz o cadastro completo (nome, nascimento, filhos, CPF, PIN) no cadastro real do acesso rápido, igual à produção. Não criam conversa, pedido nem marcação. **Única exceção (25/11/2026, pedido do dono):** `integracao-simulada.js` envia cada solicitação à função `pre_marcacao_registrar` (ver abaixo), sem foto da carteirinha. Sem RPC, sem login, sem Edge Function, sem push, sem service worker. Nada chega ao Klingo nem ao banco, e nenhum aviso real é disparado.
 - Faixa laranja "AMBIENTE DE TESTE" sempre visível.
 
 ## Configurar o teste (faixa laranja > ⚙)
