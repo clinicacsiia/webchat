@@ -1,0 +1,18 @@
+# Migração do acesso do paciente
+
+## Código confirmado
+
+A branch main do webchat contém a entrada em acesso/index.html, a porta do PIN em index.html e os consumidores em minha-vez, chat e funções do Supabase. O snapshot registra app_paciente como titular, app_aparelho como sessão legada e conta_antiga_id como vínculo com a conta de e-mail. A autorização atual usa o código de aparelho. O chat também tem login por e-mail no Supabase Auth. A premarcacao é a cópia de teste e ainda reaproveita a porta de acesso. Valide a migração em Supabase isolado antes de conectar qualquer frontend de teste.
+
+## Ordem de execução
+
+1. Crie a tabela privada de vínculo entre app_paciente.id e auth.users.id. Aplique a etapa inicial sem backfill, sem mudar sessões e sem liberar acesso pelo vínculo.
+2. Configure telefone como identificador no Supabase Auth em homologação, verifique o provedor SMS e teste cadastro, reenvio, recuperação, expiração e troca de número. Valide a política de senha no servidor em todos os caminhos de criação e alteração. Exija pelo menos 15 caracteres no login de fator único, aceite pelo menos 64 e bloqueie senhas comprometidas.
+3. Implemente um desafio de migração curto e de uso único para contas anteriores ao corte ainda sem vínculo. PIN valida apenas o início do desafio. Exija prova independente em canal previamente verificado ou suporte com validação de identidade. Compare IDs internos ao reconciliar contas existentes de Auth. Trate telefone compartilhado, reciclado, duplicado e sem verificação pelo suporte. Preserve filhos, pedidos, laudos e conversas. Consuma o desafio, vincule a identidade e invalide os dispositivos legados em transação. Se a chamada ao Auth ficar fora da transação, faça provisionamento idempotente e negue qualquer acesso ao usuário ainda sem vínculo. Preserve a exclusão de conta e a eliminação LGPD ao integrar a remoção dos vínculos.
+4. Atualize os guardas de RPC, Edge Functions, arquivos e armazenamento para resolver o paciente autenticado pelo ID de Auth, sem aceitar ID de paciente informado pelo cliente como prova de identidade. O fluxo legado só pode continuar para contas elegíveis durante a janela definida. Garanta que todos os guardas legados recusem contas migradas. Elimine a dependência de PIN no chat, no check-in e no acompanhamento de pedidos para sessões novas. Revise expiração absoluta e por inatividade, rotação, logout, cache local e service worker. Mantenha dados clínicos fora de logs, telemetria e cache persistente.
+5. Atualize a tela com Entrar, Criar conta, Esqueci minha senha e aviso de transição. Valide o telefone com DDI e permita o uso de gerenciadores de senha. Use respostas genéricas, limite de tentativas e recuperação de uso único por canal verificado. Exija nova autenticação em operações sensíveis e MFA em acessos privilegiados. Na ativação, habilite por grupo e acompanhe falhas de login, conflitos, conclusão da migração e chamados com contagens agregadas.
+6. Teste restauração em homologação. Em reversão, suspenda novas migrações e preserve o acesso por senha das contas migradas, mantendo o PIN bloqueado. Só retire o fluxo antigo depois de validar o atendimento assistido para contas restantes.
+
+## Aceite antes do merge
+
+Rode as suítes de retrato, produção SQL e ponta a ponta, além dos testes do portal, chat, check-in, recuperação e service worker. Com dados sintéticos, cubra cadastro novo, dois fluxos concorrentes, migração interrompida, sessão legada revogada, troca de telefone, reset, colisões de identidade, tentativas entre contas, preservação dos vínculos e rollback. Confirme o suporte a SMS, backup restaurável e ativação desabilitada ou controlada caso o merge publique automaticamente.
