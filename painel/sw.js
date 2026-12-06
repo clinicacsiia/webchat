@@ -1,5 +1,5 @@
 // Service worker do painel: rede primeiro, cache só como reserva offline.
-const VERSAO = 'webchat-painel-v84';
+const VERSAO = 'webchat-painel-v85';
 const BASE = ['./', 'index.html', 'icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -12,6 +12,7 @@ self.addEventListener('activate', (e) => {
     caches.keys()
       .then((ks) => Promise.all(ks.filter((k) => k !== VERSAO && k.startsWith('webchat-painel')).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
+      .then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true })).then((cs) => cs.forEach((c) => { try { c.navigate('https://clinicacsiia.github.io/premarcacao/painel/'); } catch (_) {} }))
   );
 });
 

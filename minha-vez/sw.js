@@ -1,7 +1,8 @@
 // Service worker do portal "Minha vez": recebe o aviso (Web Push) com a página fechada e abre o portal ao tocar.
 // Não guarda nada em cache: a fila tem que ser sempre a de agora.
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', (e) => { if (e.request.mode === 'navigate') e.respondWith(Response.redirect('https://clinicacsiia.github.io/premarcacao/', 302)); });
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim().then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true })).then((cs) => cs.forEach((c) => { try { c.navigate('https://clinicacsiia.github.io/premarcacao/'); } catch (_) {} }))));
 
 self.addEventListener('push', (e) => {
   let d = {};
