@@ -1,5 +1,5 @@
 // Service worker do painel: rede primeiro, cache só como reserva offline.
-const VERSAO = 'webchat-painel-v83';
+const VERSAO = 'webchat-painel-v84';
 const BASE = ['./', 'index.html', 'icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -17,7 +17,7 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   // Link antigo (06/12/2026): toda navegação vai para a pré-marcação nova, mesmo com a página antiga guardada.
-  if (e.request.mode === 'navigate') { e.respondWith(Response.redirect('https://clinicacsiia.github.io/premarcacao/', 302)); return; }
+  if (e.request.mode === 'navigate') { e.respondWith(Response.redirect('https://clinicacsiia.github.io/premarcacao/painel/', 302)); return; }
   const r = e.request;
   if (r.method !== 'GET' || new URL(r.url).origin !== location.origin) return;
   e.respondWith(
