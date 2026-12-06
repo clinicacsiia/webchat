@@ -1,6 +1,6 @@
 // Service worker do chat do cliente: abre na hora com a cópia guardada e busca a versão nova por trás (vale na próxima abertura).
 // O link pode vir do WhatsApp, do e-mail ou da bio com ?origem=...: a cópia é a mesma para todos.
-const VERSAO = 'webchat-cliente-v93';
+const VERSAO = 'webchat-cliente-v94';
 const BASE = ['./', 'index.html', 'privacidade.html', 'termos.html', 'sentinela.js', 'nomes-exame.js', 'etapas.js', 'etapas.css', 'marcacao.js', 'marcacao.css', 'integracao-real.js', 'agenda-real.js', 'icon-192.png', 'apple-touch-icon.png', 'img/logo-csi.svg', 'img/logo-csi-sem-anel.svg', 'img/logo-csi-anel.svg', 'img/logo-csi-simbolo.svg', 'manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {
@@ -18,6 +18,8 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
+  // Link antigo (06/12/2026): toda navegação vai para a pré-marcação nova, mesmo com a página antiga guardada.
+  if (e.request.mode === 'navigate') { e.respondWith(Response.redirect('https://clinicacsiia.github.io/premarcacao/', 302)); return; }
   const r = e.request;
   const url = new URL(r.url);
   // /painel/, /fila/, /minha-vez/, /agendamento/ e /simulacao/ (módulos e dados que mudam) ficam fora do cache. A URL da fila leva o token de assinatura (não pode ser guardada no dispositivo)
